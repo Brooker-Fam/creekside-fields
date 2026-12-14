@@ -1,9 +1,11 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile'
 import { usePostHog } from '@posthog/react'
 import Field, { EmailField } from './Field'
 import { Sprig } from './Whimsy'
 
 const FARM_EMAIL = 'brookerhousehold@gmail.com'
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
 
 /**
  * "Get in touch" form. Sends the message through /api/send-order (kind
@@ -12,6 +14,9 @@ const FARM_EMAIL = 'brookerhousehold@gmail.com'
  */
 export default function ContactForm() {
   const posthog = usePostHog()
+  const widget = useRef<TurnstileInstance>(null)
+  const [token, setToken] = useState<string | null>(null)
+  const [widgetFailed, setWidgetFailed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fallbackHref, setFallbackHref] = useState<string | null>(null)
@@ -26,6 +31,7 @@ export default function ContactForm() {
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (!token || submitting) return
     const fd = new FormData(e.currentTarget)
     const name = String(fd.get('customer_name') ?? '').trim()
     const email = String(fd.get('customer_email') ?? '').trim()
@@ -43,10 +49,13 @@ export default function ContactForm() {
           'X-POSTHOG-DISTINCT-ID': posthog?.get_distinct_id() ?? '',
           'X-POSTHOG-SESSION-ID': posthog?.get_session_id() ?? '',
         },
-        body: JSON.stringify({ order: { kind: 'message', customer: { name, email, phone }, notes: message } }),
+        body: JSON.stringify({
+          order: { kind: 'message', customer: { name, email, phone }, notes: message },
+          turnstileToken: token,
+        }),
       })
       const body = (await resp.json().catch(() => ({}))) as { error?: string; customerEmailed?: boolean }
-      if (resp.status === 400 && body.error) {
+      if ([400, 403].includes(resp.status) && body.error) {
         setError(body.error)
         return
       }
@@ -62,6 +71,8 @@ export default function ContactForm() {
         `mailto:${FARM_EMAIL}?subject=${encodeURIComponent('Question for Creekside Fields')}&body=${encodeURIComponent(mailBody)}`,
       )
     } finally {
+      setToken(null)
+      widget.current?.reset()
       setSubmitting(false)
     }
   }
@@ -130,7 +141,26 @@ export default function ContactForm() {
         </div>
       )}
 
-      <button type="submit" disabled={submitting} className="btn-primary disabled:opacity-60">
+      {TURNSTILE_SITE_KEY && (
+        <Turnstile
+          ref={widget}
+          siteKey={TURNSTILE_SITE_KEY}
+          options={{ action: 'contact', appearance: 'interaction-only', size: 'flexible', responseField: false }}
+          scriptOptions={{ onError: () => { setToken(null); setWidgetFailed(true) } }}
+          onSuccess={(value) => { setToken(value); setWidgetFailed(false) }}
+          onExpire={() => setToken(null)}
+          onError={() => { setToken(null); setWidgetFailed(true) }}
+          onTimeout={() => { setToken(null); setWidgetFailed(true) }}
+          onUnsupported={() => { setToken(null); setWidgetFailed(true) }}
+        />
+      )}
+      {(!TURNSTILE_SITE_KEY || widgetFailed) && (
+        <p role="status" className="text-earth-700">
+          The spam check couldn’t load.{' '}
+          <a className="font-semibold text-copper-500 underline" href={`mailto:${FARM_EMAIL}`}>Email us directly</a>.
+        </p>
+      )}
+      <button type="submit" disabled={submitting || !token} className="btn-primary disabled:opacity-60">
         {submitting ? 'Sending…' : 'Send message'}
       </button>
     </form>

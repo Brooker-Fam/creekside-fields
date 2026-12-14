@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "dot/creekside-contact-spam": false } },
   "headers": [
     {
       "source": "/assets/(.*)",

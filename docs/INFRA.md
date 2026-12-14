@@ -49,6 +49,23 @@ Vercel deployment, change the records in Vercel, not Squarespace.
   - `VITE_INSFORGE_ANON_KEY` — the InsForge anon JWT (designed for client use, not secret in the same way an admin key would be).
   - `RESEND_API_KEY` — **encrypted/sensitive**, server-only. Scoped to "Sending access" + `creeksidefields.com` only. Used by `api/send-order.ts`. **Never expose to the client.**
 
+### Contact-form spam protection
+
+Before merging the contact-form change, create a dedicated managed Cloudflare
+Turnstile widget for `creeksidefields.com` and `www.creeksidefields.com`. Set the
+widget's public key as `VITE_TURNSTILE_SITE_KEY` and its paired secret as the
+server-only, sensitive `TURNSTILE_SECRET_KEY` in Vercel Production. Do not use
+Cloudflare test keys in production. For a separately approved hosted preview,
+use a separate widget and credentials scoped to Preview, never Production keys
+or live mail for testing.
+
+Only the contact form requires a token. If verification fails or is unavailable,
+no contact emails are sent; direct email remains available. Pork and poultry
+checkout does not require Turnstile. Run `pnpm test:contact` for the local request
+tests with mocked Turnstile and mail. The draft branch is excluded from Vercel
+Git deployments; remove its branch-specific exclusion if a hosted preview is
+later requested. Merging to main will still auto-deploy.
+
 ## Backend (InsForge)
 
 - Region: `us-east`, base URL `https://umvug9f9.us-east.insforge.app`.

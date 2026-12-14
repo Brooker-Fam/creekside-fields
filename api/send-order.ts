@@ -275,6 +275,30 @@ async function capturePostHog(
   }
 }
 
+// A Turnstile token is only useful after Siteverify accepts it. Validate
+// before either email (or order analytics), and fail closed for contact only.
+async function verifyContact(token: unknown): Promise<'ok' | 'rejected' | 'unavailable'> {
+  if (typeof token !== 'string' || !token.trim() || token.length > 2048) return 'rejected'
+  const secret = process.env.TURNSTILE_SECRET_KEY
+  if (!secret) return 'unavailable'
+
+  try {
+    const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: new URLSearchParams({ secret, response: token }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!result.ok) return 'unavailable'
+    const data = await result.json() as { success?: boolean; action?: string; 'error-codes'?: string[] }
+    if (data['error-codes']?.some((code) =>
+      ['internal-error', 'invalid-input-secret', 'missing-input-secret'].includes(code),
+    )) return 'unavailable'
+    return data.success === true && data.action === 'contact' ? 'ok' : 'rejected'
+  } catch {
+    return 'unavailable'
+  }
+}
+
 export default async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response(null, {
@@ -290,18 +314,24 @@ export default async function handler(req: Request): Promise<Response> {
     return json({ error: 'Method not allowed' }, 405)
   }
 
-  let payload: { order?: unknown }
+  let payload: { order?: unknown; turnstileToken?: unknown } | null
   try {
-    payload = (await req.json()) as { order?: unknown }
+    payload = (await req.json()) as typeof payload
   } catch {
     return json({ error: 'Bad JSON' }, 400)
   }
 
-  const parsed = parseOrder(payload.order)
+  const parsed = parseOrder(payload?.order)
   if ('error' in parsed) {
     return json({ error: parsed.error }, 400)
   }
   const { order } = parsed
+
+  if (order.kind === 'message') {
+    const verification = await verifyContact(payload?.turnstileToken)
+    if (verification === 'rejected') return json({ error: 'Please try the spam check again.' }, 403)
+    if (verification === 'unavailable') return json({ error: 'The spam check is unavailable.' }, 503)
+  }
 
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
