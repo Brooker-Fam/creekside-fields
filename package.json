@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:contact": "node --test scripts/contact-spam.test.mjs"
   },
   "dependencies": {
     "@insforge/sdk": "^1.2.9",
+    "@marsidev/react-turnstile": "^1.7.0",
     "@posthog/react": "^1.9.1",
     "posthog-js": "^1.376.0",
     "react": "^19.2.6",
